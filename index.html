@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>霧濃度 RGB 時系列計測ワークベンチ</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/print.css" media="print">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-title-group">
+        <h1>霧濃度 RGB 時系列計測ツール</h1>
+        <p class="header-subtitle">水槽内9区画分割・動画フレーム解析</p>
+      </div>
+      <div class="header-actions">
+        <label class="btn btn-secondary file-input-label" for="import-project-input">
+          保存データを読み込む (JSON / ZIP)
+          <input type="file" id="import-project-input" accept=".json,.zip,application/json,application/zip" hidden>
+        </label>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- 左ペイン：映像入力・ROI設定・解析実行 -->
+      <section class="pane pane-video" aria-label="動画設定と計測範囲の指定">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>1. 動画の読み込みと計測範囲の指定</h2>
+            <label class="btn btn-primary btn-sm file-input-label" for="video-file-input">
+              動画を選択
+              <input type="file" id="video-file-input" accept="video/*" hidden>
+            </label>
+          </div>
+
+          <div class="video-meta-bar" id="video-meta-bar">
+            <span>ファイル未選択（MP4 / MOV 等の実験動画を選択してください）</span>
+          </div>
+
+          <div class="video-stage" id="video-stage">
+            <div class="video-empty-state" id="video-empty-state">
+              <p>動画を読み込むとここにプレビューが表示されます。</p>
+              <p class="text-muted">iPadの写真ライブラリまたはファイルから選択できます。</p>
+            </div>
+            <div class="video-wrapper" id="video-wrapper" hidden>
+              <video id="source-video" playsinline muted preload="metadata"></video>
+              <canvas id="roi-canvas"></canvas>
+            </div>
+          </div>
+
+          <!-- 再生・解析区間指定コントロール -->
+          <div class="playback-controls" id="playback-controls">
+            <div class="scrubber-row">
+              <button type="button" class="btn btn-secondary btn-icon" id="btn-play-toggle" disabled aria-label="再生または一時停止">
+                再生
+              </button>
+              <input type="range" id="video-scrubber" min="0" max="100" step="0.05" value="0" disabled aria-label="動画再生位置">
+              <span class="time-readout tabular-nums" id="time-readout">00:00.0 / 00:00.0</span>
+            </div>
+
+            <div class="trim-row">
+              <div class="trim-field">
+                <label for="trim-start">解析開始 (秒)</label>
+                <div class="input-with-btn">
+                  <input type="number" id="trim-start" min="0" step="0.1" value="0" disabled class="tabular-nums">
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-set-start" disabled>現在位置</button>
+                </div>
+              </div>
+              <div class="trim-field">
+                <label for="trim-end">解析終了 (秒)</label>
+                <div class="input-with-btn">
+                  <input type="number" id="trim-end" min="0" step="0.1" value="0" disabled class="tabular-nums">
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-set-end" disabled>現在位置</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ROI 操作パネル -->
+          <div class="roi-controls">
+            <div class="roi-target-selector" role="group" aria-label="編集する計測枠の選択">
+              <button type="button" class="target-tab is-active" data-roi-target="main">計測枠 (9分割)</button>
+              <button type="button" class="target-tab" data-roi-target="white" id="tab-roi-white" disabled>白基準枠</button>
+              <button type="button" class="target-tab" data-roi-target="black" id="tab-roi-black" disabled>黒基準枠</button>
+            </div>
+
+            <div class="roi-options-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="toggle-white-ref">
+                <span>白基準板を使用する（任意）</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="toggle-black-ref">
+                <span>黒基準板を使用する（任意）</span>
+              </label>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-reset-roi">枠位置を初期化</button>
+            </div>
+            <p class="help-text">映像上の枠内をドラッグして移動、四隅の四角ハンドルをドラッグして大きさを調整できます。</p>
+          </div>
+        </div>
+
+        <!-- 解析パラメータと実行 -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>2. 解析設定と実行</h2>
+          </div>
+          <div class="settings-grid">
+            <div class="form-group">
+              <label for="sample-interval">計測間隔</label>
+              <select id="sample-interval">
+                <option value="0.2">0.2秒ごと（詳細）</option>
+                <option value="0.5" selected>0.5秒ごと（推奨）</option>
+                <option value="1.0">1.0秒ごと（高速）</option>
+                <option value="2.0">2.0秒ごと（長時間用）</option>
+                <option value="5.0">5.0秒ごと（超長時間用）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="analysis-resolution">解析解像度（処理速度に影響）</label>
+              <select id="analysis-resolution">
+                <option value="320" selected>320px（最速・推奨）</option>
+                <option value="480">480px（標準）</option>
+                <option value="720">720px（高精細）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="photo-max-count">レポート用写真の抽出枚数</label>
+              <select id="photo-max-count">
+                <option value="6">最大 6枚</option>
+                <option value="9" selected>最大 9枚</option>
+                <option value="12">最大 12枚</option>
+                <option value="18">最大 18枚</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="analyze-action-bar">
+            <button type="button" class="btn btn-primary" id="btn-run-analysis" disabled>RGB計測を開始する</button>
+            <button type="button" class="btn btn-danger" id="btn-cancel-analysis" hidden>中断する</button>
+            <div class="progress-wrapper" id="progress-wrapper" hidden>
+              <div class="progress-track">
+                <div class="progress-fill" id="progress-fill"></div>
+              </div>
+              <span class="progress-text tabular-nums" id="progress-text">0 / 0 フレーム</span>
+            </div>
+          </div>
+          <p class="status-message" id="analysis-status" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <!-- 右ペイン：実験備考・グラフ・データ・出力 -->
+      <section class="pane pane-results" aria-label="解析結果と実験記録">
+        <!-- 備考欄 -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>3. 実験条件・備考メモ</h2>
+          </div>
+          <div class="form-group">
+            <label for="experiment-notes" class="sr-only">実験条件や気温・消霧方法などの備考</label>
+            <textarea
+              id="experiment-notes"
+              rows="4"
+              placeholder="実験日時、室温・水温、湿度、霧の発生条件、消霧方法（ファン送風、冷却、静電気など）、カメラ設定などを自由に記録してください。出力するCSV・PDF・JSONにそのまま保存されます。"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- グラフ表示 -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>4. RGB・輝度 時系列変化グラフ</h2>
+            <div class="chart-mode-controls">
+              <select id="chart-metric" aria-label="表示する指標">
+                <option value="lum" selected>輝度 (Y)</option>
+                <option value="avg">RGB平均</option>
+                <option value="r">R (赤)</option>
+                <option value="g">G (緑)</option>
+                <option value="b">B (青)</option>
+              </select>
+              <select id="chart-calibration" aria-label="基準板補正の適用">
+                <option value="raw" selected>補正なし (生値 0-255)</option>
+                <option value="diffBlack" disabled>黒基準との差分 (計測値 - 黒)</option>
+                <option value="diffWhite" disabled>白基準との差分 (白 - 計測値)</option>
+                <option value="normalized" disabled>白黒正規化 (%)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="chart-toolbar">
+            <div class="area-filter-block">
+              <span class="filter-label">表示区画の選択:</span>
+              <div class="grid-selector" id="area-grid-selector" role="group" aria-label="9区画の表示切り替え">
+                <button type="button" class="grid-cell-btn is-selected" data-series="overall">全体平均</button>
+                <div class="grid-3x3">
+                  <button type="button" class="grid-cell-btn is-selected" data-series="0">上左</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="1">上中</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="2">上右</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="3">中左</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="4">中中</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="5">中右</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="6">下左</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="7">下中</button>
+                  <button type="button" class="grid-cell-btn is-selected" data-series="8">下右</button>
+                </div>
+                <div class="grid-quick-actions">
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-select-all-areas">全選択</button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-select-vertical">縦3列比較(中)</button>
+                </div>
+              </div>
+            </div>
+
+            <label class="checkbox-label">
+              <input type="checkbox" id="chart-auto-scale">
+              <span>Y軸をデータ範囲に拡大</span>
+            </label>
+          </div>
+
+          <div class="chart-container" id="chart-container">
+            <p class="chart-placeholder">動画を解析するか保存データを読み込むと、ここに時系列グラフが描画されます。</p>
+          </div>
+          <div class="chart-inspector tabular-nums" id="chart-inspector" hidden></div>
+        </div>
+
+        <!-- エクスポート・保存パネル -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>5. データの出力・保存</h2>
+          </div>
+          <div class="export-actions-grid">
+            <button type="button" class="btn btn-secondary" id="btn-export-csv" disabled>
+              CSVを保存 (スプレッドシート用)
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-export-pdf" disabled>
+              PDFレポートを作成 (グラフ＋写真付)
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-export-json" disabled>
+              計測データのみ保存 (JSON)
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-export-zip" disabled>
+              動画ごと一括保存 (ZIP)
+            </button>
+          </div>
+          <p class="help-text">
+            注意: 動画ごとZIP保存はファイルサイズが大きい場合（数百MB以上）、iPadのメモリ不足になることがあります。長時間動画は「JSON保存」と元動画の別保管を推奨します。
+          </p>
+        </div>
+
+        <!-- 抽出写真と数値確認 -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>6. 各タイミングの記録写真と計測テーブル</h2>
+            <label class="checkbox-label">
+              <input type="checkbox" id="toggle-photo-overlay" checked disabled>
+              <span>写真に9分割枠を表示</span>
+            </label>
+          </div>
+
+          <div class="photo-gallery" id="photo-gallery">
+            <p class="text-muted">解析実行後、各タイミングの写真サムネイルが表示されます。</p>
+          </div>
+
+          <details class="table-details">
+            <summary>計測数値データ一覧を表示する</summary>
+            <div class="table-scroll">
+              <table class="data-table tabular-nums" id="results-table">
+                <thead>
+                  <tr>
+                    <th>時刻(s)</th>
+                    <th>全体(R/G/B)</th>
+                    <th>全体輝度</th>
+                    <th>上段平均輝度</th>
+                    <th>中段平均輝度</th>
+                    <th>下段平均輝度</th>
+                    <th>基準状態</th>
+                  </tr>
+                </thead>
+                <tbody id="results-table-body">
+                  <tr>
+                    <td colspan="7" class="text-muted">データがありません</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 印刷/PDFプレビュー確認用モーダル -->
+  <div class="modal-backdrop" id="pdf-guide-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="pdf-modal-title">PDFレポート出力</h2>
+        <button type="button" class="btn btn-secondary btn-xs" id="btn-close-pdf-modal">閉じる</button>
+      </div>
+      <div class="modal-body">
+        <p>下の「印刷 / PDF保存を実行」を押すと、現在のグラフ設定・備考メモ・各タイミングの写真を含んだA4レポートが出力されます。</p>
+        <div class="guide-box">
+          <h3>iPadでのPDF保存手順</h3>
+          <ol>
+            <li>「印刷 / PDF保存を実行」をタップしてプリントダイアログを開きます。</li>
+            <li>プレビュー画面のサムネイルを<strong>2本指で広げる（ピンチアウト）</strong>か、右上の共有ボタンから「ファイルに保存」を選択するとPDFとして保存できます。</li>
+          </ol>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-cancel-pdf-modal">キャンセル</button>
+        <button type="button" class="btn btn-primary" id="btn-execute-print">印刷 / PDF保存を実行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 印刷専用レポートコンテナ（通常画面では非表示、印刷時のみ展開） -->
+  <article id="print-report" class="print-report" aria-hidden="true"></article>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

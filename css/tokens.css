@@ -1,0 +1,42 @@
+:root {
+  /* ニュートラルカラー（純白・純黒を避けた理化学計測器トーン） */
+  --color-bg-app: #f3f4f1;
+  --color-bg-surface: #fbfbf9;
+  --color-bg-subtle: #e9ebe6;
+  --color-bg-stage: #1f221f;
+
+  --color-text-primary: #1c1e1b;
+  --color-text-secondary: #525650;
+  --color-text-muted: #6e736c;
+  --color-text-on-accent: #fbfbf9;
+
+  /* 境界線 */
+  --color-border: #d1d5cd;
+  --color-border-strong: #9fa59a;
+
+  /* アクセント（1色：光学・理化学系スレートブルー） */
+  --color-accent: #224b6e;
+  --color-accent-hover: #193852;
+  --color-accent-subtle: #e6edf3;
+
+  /* 警告・中断用 */
+  --color-danger: #8f2d26;
+  --color-danger-hover: #70211c;
+
+  /* タイポグラフィ */
+  --font-sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "SF Mono", "Menlo", "Consolas", monospace;
+
+  /* 余白・形状（4pxグリッド） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+
+  --transition-fast: 150ms ease;
+}

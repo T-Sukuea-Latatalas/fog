@@ -1,0 +1,122 @@
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    background-color: #ffffff;
+    color: #1c1e1b;
+    font-size: 10pt;
+    line-height: 1.5;
+  }
+
+  .app-shell,
+  .modal-backdrop {
+    display: none !important;
+  }
+
+  .print-report {
+    display: block !important;
+    width: 100%;
+  }
+
+  .print-header {
+    border-bottom: 2px solid #1c1e1b;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+  }
+
+  .print-header h1 {
+    margin: 0;
+    font-size: 15pt;
+  }
+
+  .print-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    font-size: 9pt;
+    color: #525650;
+    margin-top: 4px;
+  }
+
+  .print-section {
+    margin-bottom: 16px;
+    break-inside: avoid;
+  }
+
+  .print-section h2 {
+    margin: 0 0 6px;
+    font-size: 11pt;
+    border-left: 3px solid #224b6e;
+    padding-left: 8px;
+  }
+
+  .print-notes {
+    border: 1px solid #d1d5cd;
+    background-color: #fbfbf9;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+    font-size: 9.5pt;
+  }
+
+  .print-chart-box {
+    border: 1px solid #d1d5cd;
+    padding: 8px;
+  }
+
+  .print-chart-box svg {
+    width: 100%;
+    height: auto;
+  }
+
+  .print-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .print-photo-item {
+    border: 1px solid #d1d5cd;
+    break-inside: avoid;
+  }
+
+  .print-photo-item img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    background-color: #1f221f;
+  }
+
+  .print-photo-caption {
+    font-size: 8.5pt;
+    padding: 3px 6px;
+    border-top: 1px solid #d1d5cd;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #d1d5cd;
+    padding: 4px 6px;
+    text-align: right;
+  }
+
+  .print-table th:first-child,
+  .print-table td:first-child {
+    text-align: left;
+  }
+
+  .print-table thead th {
+    background-color: #e9ebe6;
+  }
+}
