@@ -1,30 +1,64 @@
-import { drawRoiOnContext } from "./roi-overlay.js";
+import { drawRoiOnContext, getSubQuadPoints } from "./roi-overlay.js";
 
 /**
  * 動画フレーム高速解析エンジン
- * - 指定長辺サイズへ縮小してピクセル走査負荷を削減
+ * - スキャンライン法により任意の4点四角形内部ピクセルを漏れなく高速集計
  * - iOS Safari でのシーク停止を防止するプライミング処理内蔵
  */
 
-function computeRegionAverage(data, imgW, imgH, normBox) {
-  const xStart = Math.max(0, Math.floor(normBox.x * imgW));
-  const yStart = Math.max(0, Math.floor(normBox.y * imgH));
-  const xEnd = Math.min(imgW, Math.ceil((normBox.x + normBox.w) * imgW));
-  const yEnd = Math.min(imgH, Math.ceil((normBox.y + normBox.h) * imgH));
+function computeQuadAverage(data, imgW, imgH, normPoints) {
+  const pts = normPoints.map((p) => ({ x: p.x * imgW, y: p.y * imgH }));
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+
+  const yStart = Math.max(0, Math.floor(minY));
+  const yEnd = Math.min(imgH - 1, Math.ceil(maxY));
 
   let rSum = 0;
   let gSum = 0;
   let bSum = 0;
   let count = 0;
+  const xs = [];
 
-  for (let y = yStart; y < yEnd; y++) {
-    let rowOffset = (y * imgW + xStart) * 4;
-    for (let x = xStart; x < xEnd; x++) {
-      rSum += data[rowOffset];
-      gSum += data[rowOffset + 1];
-      bSum += data[rowOffset + 2];
-      count++;
-      rowOffset += 4;
+  for (let y = yStart; y <= yEnd; y++) {
+    const yc = y + 0.5;
+    xs.length = 0;
+
+    for (let i = 0; i < 4; i++) {
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) & 3];
+      if ((p1.y <= yc && p2.y > yc) || (p2.y <= yc && p1.y > yc)) {
+        const ix = p1.x + ((yc - p1.y) / (p2.y - p1.y)) * (p2.x - p1.x);
+        xs.push(ix);
+      }
+    }
+
+    if (xs.length < 2) continue;
+    if (xs.length > 2) xs.sort((a, b) => a - b);
+    else if (xs[0] > xs[1]) {
+      const tmp = xs[0];
+      xs[0] = xs[1];
+      xs[1] = tmp;
+    }
+
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const xStart = Math.max(0, Math.ceil(xs[k] - 0.5));
+      const xEnd = Math.min(imgW - 1, Math.floor(xs[k + 1] - 0.5));
+      if (xEnd < xStart) continue;
+
+      let offset = (y * imgW + xStart) * 4;
+      for (let x = xStart; x <= xEnd; x++) {
+        rSum += data[offset];
+        gSum += data[offset + 1];
+        bSum += data[offset + 2];
+        count++;
+        offset += 4;
+      }
     }
   }
 
@@ -98,7 +132,7 @@ export async function analyzeVideoFrames({
     await video.play();
     video.pause();
   } catch {
-    // すでに再生可能な環境では無視して続行
+    // すでに再生可能な環境では無視
   }
 
   // 解析用縮小キャンバス
@@ -147,16 +181,11 @@ export async function analyzeVideoFrames({
     }
   }
 
-  // 9分割座標の事前計算
-  const areaBoxes = [];
+  // 9分割サブ四角形（4点配列）の事前計算
+  const areaQuads = [];
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3; col++) {
-      areaBoxes.push({
-        x: roiState.main.x + (roiState.main.w * col) / 3,
-        y: roiState.main.y + (roiState.main.h * row) / 3,
-        w: roiState.main.w / 3,
-        h: roiState.main.h / 3
-      });
+      areaQuads.push(getSubQuadPoints(roiState.main.points, row, col));
     }
   }
 
@@ -174,13 +203,13 @@ export async function analyzeVideoFrames({
     actx.drawImage(video, 0, 0, aw, ah);
     const imgData = actx.getImageData(0, 0, aw, ah).data;
 
-    const areas = areaBoxes.map((box) => computeRegionAverage(imgData, aw, ah, box));
-    const overall = computeRegionAverage(imgData, aw, ah, roiState.main);
+    const areas = areaQuads.map((qPts) => computeQuadAverage(imgData, aw, ah, qPts));
+    const overall = computeQuadAverage(imgData, aw, ah, roiState.main.points);
     const whiteRef = roiState.white.enabled
-      ? computeRegionAverage(imgData, aw, ah, roiState.white)
+      ? computeQuadAverage(imgData, aw, ah, roiState.white.points)
       : null;
     const blackRef = roiState.black.enabled
-      ? computeRegionAverage(imgData, aw, ah, roiState.black)
+      ? computeQuadAverage(imgData, aw, ah, roiState.black.points)
       : null;
 
     samples.push({
