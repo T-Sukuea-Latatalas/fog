@@ -1,5 +1,5 @@
 :root {
-  /* ニュートラルカラー（純白・純黒を避けた理化学計測器トーン） */
+  /* ニュートラルカラー（理化学計測器トーン） */
   --color-bg-app: #f3f4f1;
   --color-bg-surface: #fbfbf9;
   --color-bg-subtle: #e9ebe6;
@@ -23,6 +23,10 @@
   --color-danger: #8f2d26;
   --color-danger-hover: #70211c;
 
+  /* スケルトン用 */
+  --color-skeleton-base: #e3e6e0;
+  --color-skeleton-pulse: #eceee9;
+
   /* タイポグラフィ */
   --font-sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "SF Mono", "Menlo", "Consolas", monospace;
@@ -38,5 +42,8 @@
   --radius-sm: 2px;
   --radius-md: 4px;
 
-  --transition-fast: 150ms ease;
+  --transition-fast: 160ms ease;
+
+  /* 下部常駐メモバーの折りたたみ時高さ */
+  --notes-peek-height: 82px;
 }
