@@ -1,5 +1,6 @@
 import {
   createDefaultRoiState,
+  normalizeRoiState,
   RoiOverlayController
 } from "./roi-overlay.js";
 import { analyzeVideoFrames } from "./video-analyzer.js";
@@ -16,6 +17,7 @@ import {
 } from "./exporters.js";
 
 const state = {
+  currentStep: 1,
   videoFile: null,
   videoObjectUrl: null,
   videoName: "",
@@ -28,6 +30,7 @@ const state = {
   samples: [],
   photos: [],
   lastAnalysisMeta: null,
+  inspectedTime: null,
 
   chart: {
     metric: "lum",
@@ -41,6 +44,14 @@ const state = {
 
 // DOM参照
 const el = {
+  workspace: document.getElementById("step-workspace"),
+  stepperItems: document.querySelectorAll(".stepper-item"),
+  goStepButtons: document.querySelectorAll("[data-go-step]"),
+  videoPanelTitle: document.getElementById("video-panel-title"),
+  step3SyncBadge: document.getElementById("step3-sync-badge"),
+  step2VideoSummary: document.getElementById("step2-video-summary"),
+  btnStep2Next: document.getElementById("btn-step2-next"),
+
   videoInput: document.getElementById("video-file-input"),
   importInput: document.getElementById("import-project-input"),
   videoMetaBar: document.getElementById("video-meta-bar"),
@@ -48,6 +59,9 @@ const el = {
   videoWrapper: document.getElementById("video-wrapper"),
   video: document.getElementById("source-video"),
   roiCanvas: document.getElementById("roi-canvas"),
+  fallbackPhotoStage: document.getElementById("fallback-photo-stage"),
+  fallbackPhotoImg: document.getElementById("fallback-photo-img"),
+  fallbackPhotoCaption: document.getElementById("fallback-photo-caption"),
 
   btnPlayToggle: document.getElementById("btn-play-toggle"),
   scrubber: document.getElementById("video-scrubber"),
@@ -62,6 +76,7 @@ const el = {
   tabBlack: document.getElementById("tab-roi-black"),
   toggleWhiteRef: document.getElementById("toggle-white-ref"),
   toggleBlackRef: document.getElementById("toggle-black-ref"),
+  roiCoordsPreview: document.getElementById("roi-coords-preview"),
   btnResetRoi: document.getElementById("btn-reset-roi"),
 
   sampleInterval: document.getElementById("sample-interval"),
@@ -73,8 +88,13 @@ const el = {
   progressFill: document.getElementById("progress-fill"),
   progressText: document.getElementById("progress-text"),
   analysisStatus: document.getElementById("analysis-status"),
+  skeletonPanel: document.getElementById("analysis-skeleton-panel"),
 
+  notesDock: document.getElementById("notes-dock"),
+  notesDockStatus: document.getElementById("notes-dock-status"),
+  btnToggleNotes: document.getElementById("btn-toggle-notes"),
   notes: document.getElementById("experiment-notes"),
+
   chartMetric: document.getElementById("chart-metric"),
   chartCalibration: document.getElementById("chart-calibration"),
   chartAutoScale: document.getElementById("chart-auto-scale"),
@@ -103,6 +123,7 @@ const el = {
 // ROI コントローラー初期化
 const roiController = new RoiOverlayController(el.roiCanvas, state.roi, (updatedRoi) => {
   syncRoiTabHighlight(updatedRoi.activeTarget);
+  updateRoiCoordsPreview();
 });
 
 // 動画ラッパーのサイズ変化を監視してCanvasを同期
@@ -116,6 +137,107 @@ const resizeObserver = new ResizeObserver((entries) => {
 });
 resizeObserver.observe(el.videoWrapper);
 
+/* =========================================================================
+ * ステッパー画面切り替え
+ * ========================================================================= */
+function setActiveStep(stepNum) {
+  const step = Number(stepNum);
+  state.currentStep = step;
+  el.workspace.setAttribute("data-active-step", String(step));
+
+  el.stepperItems.forEach((item) => {
+    const itemStep = Number(item.dataset.stepBtn);
+    const btn = item.querySelector(".stepper-btn");
+    const isActive = itemStep === step;
+    const isCompleted =
+      (itemStep === 1 && Boolean(state.videoFile)) ||
+      (itemStep === 2 && state.samples.length > 0) ||
+      (itemStep === 3 && state.samples.length > 0 && step === 3);
+
+    item.classList.toggle("is-active", isActive);
+    item.classList.toggle("is-completed", !isActive && isCompleted);
+    if (isActive) {
+      btn.setAttribute("aria-current", "step");
+    } else {
+      btn.removeAttribute("aria-current");
+    }
+  });
+
+  if (step === 1) {
+    el.videoPanelTitle.textContent = "動画プレビューと4点範囲指定";
+    roiController.setEditable(true);
+    updateFallbackPhotoStage(null);
+  } else if (step === 3) {
+    el.videoPanelTitle.textContent = "グラフ選択時刻の連動プレビュー";
+    roiController.setEditable(false);
+    if (!state.videoFile && state.photos.length > 0) {
+      updateFallbackPhotoStage(state.inspectedTime ?? state.photos[0].time);
+    } else {
+      updateFallbackPhotoStage(null);
+    }
+  }
+
+  requestAnimationFrame(() => {
+    const rect = el.videoWrapper.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      roiController.syncSize(rect.width, rect.height);
+    }
+  });
+}
+
+el.goStepButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setActiveStep(btn.dataset.goStep);
+  });
+});
+
+/* =========================================================================
+ * 画面下部常駐メモ（PowerPointノート風：入力中のみ展開）
+ * ========================================================================= */
+function setNotesExpanded(expanded) {
+  el.notesDock.classList.toggle("is-expanded", expanded);
+  el.btnToggleNotes.textContent = expanded ? "閉じる" : "開く";
+  el.btnToggleNotes.setAttribute("aria-expanded", String(expanded));
+  el.notesDockStatus.textContent = expanded
+    ? "編集中（外側をタップまたは「閉じる」で最小化）"
+    : el.notes.value.trim()
+      ? "記録済み（タップで拡大編集）"
+      : "入力欄をタップすると拡大表示されます";
+}
+
+el.notes.addEventListener("focus", () => {
+  setNotesExpanded(true);
+});
+
+el.notes.addEventListener("input", () => {
+  if (!el.notesDock.classList.contains("is-expanded")) {
+    setNotesExpanded(true);
+  }
+});
+
+el.btnToggleNotes.addEventListener("click", () => {
+  const nextExpanded = !el.notesDock.classList.contains("is-expanded");
+  setNotesExpanded(nextExpanded);
+  if (nextExpanded) {
+    el.notes.focus();
+  } else {
+    el.notes.blur();
+  }
+});
+
+document.addEventListener("pointerdown", (e) => {
+  if (
+    el.notesDock.classList.contains("is-expanded") &&
+    !el.notesDock.contains(e.target)
+  ) {
+    el.notes.blur();
+    setNotesExpanded(false);
+  }
+});
+
+/* =========================================================================
+ * 動画読み込み・シーク・ROI操作
+ * ========================================================================= */
 function formatClock(sec) {
   const s = Math.max(0, Number(sec) || 0);
   const mins = Math.floor(s / 60);
@@ -133,6 +255,19 @@ function syncRoiTabHighlight(activeTarget) {
   });
 }
 
+function updateRoiCoordsPreview() {
+  const targetKey = state.roi.activeTarget;
+  const quad = state.roi[targetKey];
+  if (!quad || !quad.points) return;
+
+  const labels = ["左上", "右上", "右下", "左下"];
+  const titleMap = { main: "計測枠", white: "白基準枠", black: "黒基準枠" };
+  const ptsText = quad.points
+    .map((p, i) => `${labels[i]}(${Math.round(p.x * 100)}%, ${Math.round(p.y * 100)}%)`)
+    .join(" / ");
+  el.roiCoordsPreview.textContent = `${titleMap[targetKey]}: ${ptsText}`;
+}
+
 function loadVideoBlob(fileOrBlob, fileName) {
   if (state.videoObjectUrl) {
     URL.revokeObjectURL(state.videoObjectUrl);
@@ -145,14 +280,11 @@ function loadVideoBlob(fileOrBlob, fileName) {
   el.video.load();
 }
 
-/* =========================================================================
- * イベント登録：動画読み込み・シーク・ROI操作
- * ========================================================================= */
 el.videoInput.addEventListener("change", (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
   loadVideoBlob(file, file.name);
-  el.analysisStatus.textContent = "動画を読み込みました。計測範囲を確認して開始してください。";
+  el.analysisStatus.textContent = "動画を読み込みました。計測を開始できます。";
 });
 
 el.video.addEventListener("loadedmetadata", () => {
@@ -161,11 +293,13 @@ el.video.addEventListener("loadedmetadata", () => {
   state.videoHeight = el.video.videoHeight || 9;
 
   el.videoEmpty.hidden = true;
+  el.fallbackPhotoStage.hidden = true;
   el.videoWrapper.hidden = false;
   el.videoWrapper.style.aspectRatio = `${state.videoWidth} / ${state.videoHeight}`;
 
   const sizeMb = state.videoFile ? (state.videoFile.size / (1024 * 1024)).toFixed(1) : "-";
   el.videoMetaBar.textContent = `ファイル: ${state.videoName} ｜ 解像度: ${state.videoWidth}×${state.videoHeight} ｜ 長さ: ${state.videoDuration.toFixed(1)}秒 ｜ 容量: ${sizeMb} MB`;
+  el.step2VideoSummary.textContent = `${state.videoName} (${state.videoDuration.toFixed(1)}秒)`;
 
   el.btnPlayToggle.disabled = false;
   el.scrubber.disabled = false;
@@ -184,6 +318,7 @@ el.video.addEventListener("loadedmetadata", () => {
   el.btnRunAnalysis.disabled = false;
   updateExportButtonsState();
   updateTimeReadout();
+  updateRoiCoordsPreview();
 
   requestAnimationFrame(() => {
     const rect = el.videoWrapper.getBoundingClientRect();
@@ -231,6 +366,7 @@ el.targetTabs.forEach((btn) => {
   btn.addEventListener("click", () => {
     state.roi.activeTarget = btn.dataset.roiTarget;
     syncRoiTabHighlight(state.roi.activeTarget);
+    updateRoiCoordsPreview();
     roiController.draw();
   });
 });
@@ -244,6 +380,7 @@ el.toggleWhiteRef.addEventListener("change", () => {
     state.roi.activeTarget = "main";
   }
   syncRoiTabHighlight(state.roi.activeTarget);
+  updateRoiCoordsPreview();
   roiController.draw();
 });
 
@@ -256,6 +393,7 @@ el.toggleBlackRef.addEventListener("change", () => {
     state.roi.activeTarget = "main";
   }
   syncRoiTabHighlight(state.roi.activeTarget);
+  updateRoiCoordsPreview();
   roiController.draw();
 });
 
@@ -266,10 +404,88 @@ el.btnResetRoi.addEventListener("click", () => {
   state.roi = def;
   roiController.setState(state.roi);
   syncRoiTabHighlight(state.roi.activeTarget);
+  updateRoiCoordsPreview();
 });
 
+updateRoiCoordsPreview();
+
 /* =========================================================================
- * 解析実行
+ * グラフ連動による動画位置同期（スロットリング付き）
+ * ========================================================================= */
+let pendingSyncTime = null;
+let isSyncSeeking = false;
+
+function syncVideoToTime(targetTime) {
+  state.inspectedTime = targetTime;
+  el.step3SyncBadge.textContent = `連動時刻: ${targetTime.toFixed(1)} 秒`;
+
+  if (!state.videoFile) {
+    updateFallbackPhotoStage(targetTime);
+    return;
+  }
+
+  el.video.pause();
+  el.btnPlayToggle.textContent = "再生";
+
+  pendingSyncTime = Math.min(state.videoDuration || targetTime, Math.max(0, targetTime));
+  if (!isSyncSeeking) {
+    processNextSyncSeek();
+  }
+}
+
+function processNextSyncSeek() {
+  if (pendingSyncTime === null) {
+    isSyncSeeking = false;
+    return;
+  }
+  const target = pendingSyncTime;
+  pendingSyncTime = null;
+
+  if (Math.abs(el.video.currentTime - target) < 0.02) {
+    isSyncSeeking = false;
+    return;
+  }
+
+  isSyncSeeking = true;
+  const onDone = () => {
+    clearTimeout(timer);
+    el.video.removeEventListener("seeked", onDone);
+    isSyncSeeking = false;
+    if (pendingSyncTime !== null) {
+      processNextSyncSeek();
+    }
+  };
+  const timer = setTimeout(onDone, 400);
+  el.video.addEventListener("seeked", onDone, { once: true });
+  el.video.currentTime = target;
+}
+
+function updateFallbackPhotoStage(targetTime) {
+  if (state.videoFile || targetTime === null || state.photos.length === 0) {
+    el.fallbackPhotoStage.hidden = true;
+    el.videoEmpty.hidden = Boolean(state.videoFile);
+    return;
+  }
+
+  let nearest = state.photos[0];
+  let bestDiff = Infinity;
+  for (const p of state.photos) {
+    const diff = Math.abs(p.time - targetTime);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      nearest = p;
+    }
+  }
+
+  el.videoEmpty.hidden = true;
+  el.videoWrapper.hidden = true;
+  el.fallbackPhotoStage.hidden = false;
+  el.fallbackPhotoImg.src = el.togglePhotoOverlay.checked ? nearest.overlayUrl : nearest.rawUrl;
+  el.fallbackPhotoCaption.textContent = `動画未読込のため抽出写真を表示: ${nearest.time.toFixed(1)}秒 (全体輝度 ${nearest.overallLum})`;
+}
+
+/* =========================================================================
+ * 解析実行（スケルトンローディング制御含む）
  * ========================================================================= */
 el.btnRunAnalysis.addEventListener("click", async () => {
   if (!state.videoFile) return;
@@ -292,6 +508,7 @@ el.btnRunAnalysis.addEventListener("click", async () => {
   el.btnRunAnalysis.disabled = true;
   el.btnCancelAnalysis.hidden = false;
   el.progressWrapper.hidden = false;
+  el.skeletonPanel.hidden = false;
   el.progressFill.style.width = "0%";
   el.progressText.textContent = "準備中...";
   el.analysisStatus.textContent = "フレームを解析しています...";
@@ -318,6 +535,7 @@ el.btnRunAnalysis.addEventListener("click", async () => {
     const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(1);
     state.samples = samples;
     state.photos = photos;
+    state.inspectedTime = samples.length > 0 ? samples[0].time : null;
     state.lastAnalysisMeta = {
       videoName: state.videoName,
       createdAt: new Date().toLocaleString("ja-JP"),
@@ -330,7 +548,14 @@ el.btnRunAnalysis.addEventListener("click", async () => {
     };
 
     el.analysisStatus.textContent = `解析完了（${samples.length}点計測、処理時間 ${elapsedSec}秒）`;
+    el.btnStep2Next.disabled = false;
     applyResultsToUi();
+
+    // 解析完了後にグラフ・結果確認ステップへ自動遷移
+    setActiveStep(3);
+    if (state.inspectedTime !== null) {
+      syncVideoToTime(state.inspectedTime);
+    }
   } catch (err) {
     if (err.name === "AbortError") {
       el.analysisStatus.textContent = "解析を中断しました。";
@@ -341,6 +566,7 @@ el.btnRunAnalysis.addEventListener("click", async () => {
     state.abortController = null;
     el.btnRunAnalysis.disabled = false;
     el.btnCancelAnalysis.hidden = true;
+    el.skeletonPanel.hidden = true;
   }
 });
 
@@ -359,6 +585,7 @@ function applyResultsToUi() {
   renderChart();
   renderPhotoGallery();
   renderTable();
+  el.btnStep2Next.disabled = state.samples.length === 0;
 }
 
 function updateCalibrationOptions() {
@@ -388,22 +615,31 @@ function updateExportButtonsState() {
   el.togglePhotoOverlay.disabled = state.photos.length === 0;
 }
 
+function showInspectorText(sample) {
+  const parts = [];
+  for (const k of state.chart.selectedSeries) {
+    const val = computeCalibratedValue(sample, k, state.chart.metric, state.chart.calibration);
+    parts.push(`${getSeriesLabel(k)}: ${val}`);
+  }
+  el.chartInspector.hidden = false;
+  el.chartInspector.textContent = `選択時刻 ${sample.time.toFixed(1)}秒 ｜ ${parts.join(" ／ ")}`;
+}
+
 function renderChart() {
-  el.chartInspector.hidden = true;
+  if (state.samples.length === 0) {
+    el.chartInspector.hidden = true;
+  }
+
   renderTimeSeriesSvg(el.chartContainer, {
     samples: state.samples,
     selectedSeries: state.chart.selectedSeries,
     metric: state.chart.metric,
     calibration: state.chart.calibration,
     autoScale: state.chart.autoScale,
+    inspectedTime: state.inspectedTime,
     onInspect: (sample) => {
-      const parts = [];
-      for (const k of state.chart.selectedSeries) {
-        const val = computeCalibratedValue(sample, k, state.chart.metric, state.chart.calibration);
-        parts.push(`${getSeriesLabel(k)}: ${val}`);
-      }
-      el.chartInspector.hidden = false;
-      el.chartInspector.textContent = `時刻 ${sample.time.toFixed(1)}秒 ｜ ${parts.join(" ／ ")}`;
+      showInspectorText(sample);
+      syncVideoToTime(sample.time);
     }
   });
 }
@@ -486,6 +722,9 @@ el.chartAutoScale.addEventListener("change", () => {
 
 el.togglePhotoOverlay.addEventListener("change", () => {
   renderPhotoGallery();
+  if (!state.videoFile && state.currentStep === 3) {
+    updateFallbackPhotoStage(state.inspectedTime);
+  }
 });
 
 function syncAreaButtonsUi() {
@@ -524,7 +763,7 @@ el.btnSelectVertical.addEventListener("click", () => {
  * ========================================================================= */
 function buildProjectPayload() {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     meta: state.lastAnalysisMeta || {
       videoName: state.videoName,
       createdAt: new Date().toLocaleString("ja-JP"),
@@ -608,13 +847,14 @@ el.importInput.addEventListener("change", async (e) => {
         loadVideoBlob(videoBlob, videoEntry.name);
         el.analysisStatus.textContent = "ZIPから計測データと動画を復元しました。";
       } else {
-        el.analysisStatus.textContent = "ZIPから計測データを復元しました（動画ファイルは含まれていませんでした）。";
+        el.analysisStatus.textContent = "ZIPから計測データを復元しました（動画ファイルなし）。";
       }
     } else {
       const text = await file.text();
       restoreFromJsonData(JSON.parse(text));
       el.analysisStatus.textContent = "JSONから計測データを復元しました。";
     }
+    setActiveStep(3);
   } catch (err) {
     alert(`読み込みエラー: ${err.message}`);
   } finally {
@@ -631,19 +871,25 @@ function restoreFromJsonData(data) {
   state.photos = Array.isArray(data.photos) ? data.photos : [];
   state.lastAnalysisMeta = data.meta || null;
   state.videoName = data.meta?.videoName || state.videoName;
+  state.inspectedTime = state.samples.length > 0 ? state.samples[0].time : null;
   el.notes.value = data.notes || "";
+  setNotesExpanded(false);
 
   if (data.roi) {
-    state.roi = data.roi;
+    state.roi = normalizeRoiState(data.roi);
     roiController.setState(state.roi);
     el.toggleWhiteRef.checked = Boolean(state.roi.white?.enabled);
     el.toggleBlackRef.checked = Boolean(state.roi.black?.enabled);
     el.tabWhite.disabled = !el.toggleWhiteRef.checked;
     el.tabBlack.disabled = !el.toggleBlackRef.checked;
     syncRoiTabHighlight(state.roi.activeTarget || "main");
+    updateRoiCoordsPreview();
   }
 
   applyResultsToUi();
+  if (state.inspectedTime !== null) {
+    el.step3SyncBadge.textContent = `連動時刻: ${state.inspectedTime.toFixed(1)} 秒`;
+  }
 }
 
 /* =========================================================================
@@ -655,11 +901,9 @@ function buildPrintReportDom() {
   const calibName = el.chartCalibration.selectedOptions[0]?.textContent || "補正なし";
   const showOverlay = el.togglePhotoOverlay.checked;
 
-  // 現在のSVGグラフを複製
   const chartSvg = el.chartContainer.querySelector("svg");
   const chartHtml = chartSvg ? chartSvg.outerHTML : "<p>グラフなし</p>";
 
-  // 写真グリッド
   const photosHtml = state.photos
     .map(
       (p) => `
@@ -670,7 +914,6 @@ function buildPrintReportDom() {
     )
     .join("");
 
-  // 要約テーブル（最大30行程度に間引き、または全件が多すぎない場合は全件）
   const step = Math.max(1, Math.ceil(state.samples.length / 40));
   const tableRows = state.samples
     .filter((_, idx) => idx % step === 0 || idx === state.samples.length - 1)
