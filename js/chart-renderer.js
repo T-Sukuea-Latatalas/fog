@@ -2,7 +2,7 @@ import { AREA_LABELS } from "./roi-overlay.js";
 
 /**
  * 依存ゼロのSVG時系列グラフ描画モジュール
- * 画面表示とPDF印刷の両方でベクター品質を保つ
+ * タップ/ドラッグによる検査時刻選択と動画フレーム連動対応
  */
 
 const SERIES_COLORS = {
@@ -49,6 +49,7 @@ export function renderTimeSeriesSvg(container, options) {
     metric,
     calibration,
     autoScale,
+    inspectedTime,
     onInspect
   } = options;
 
@@ -237,14 +238,21 @@ export function renderTimeSeriesSvg(container, options) {
   }
   svg.appendChild(legendGroup);
 
-  // 検査用ガイドライン（ホバー/タップ）
+  // 検査用ガイドライン（選択位置を視覚化）
   const guideLine = document.createElementNS(ns, "line");
   guideLine.setAttribute("y1", margin.top);
   guideLine.setAttribute("y2", margin.top + plotH);
   guideLine.setAttribute("stroke", "#224b6e");
-  guideLine.setAttribute("stroke-width", "1");
+  guideLine.setAttribute("stroke-width", "1.6");
   guideLine.setAttribute("stroke-dasharray", "3,3");
-  guideLine.setAttribute("visibility", "hidden");
+  if (typeof inspectedTime === "number") {
+    const gx = toX(Math.min(tMax, Math.max(tMin, inspectedTime)));
+    guideLine.setAttribute("x1", gx);
+    guideLine.setAttribute("x2", gx);
+    guideLine.setAttribute("visibility", "visible");
+  } else {
+    guideLine.setAttribute("visibility", "hidden");
+  }
   svg.appendChild(guideLine);
 
   const hitOverlay = document.createElementNS(ns, "rect");
@@ -256,6 +264,7 @@ export function renderTimeSeriesSvg(container, options) {
   hitOverlay.style.cursor = "crosshair";
   svg.appendChild(hitOverlay);
 
+  let isDragging = false;
   const inspectAt = (clientX) => {
     const rect = svg.getBoundingClientRect();
     if (rect.width === 0) return;
@@ -283,12 +292,30 @@ export function renderTimeSeriesSvg(container, options) {
     }
   };
 
-  hitOverlay.addEventListener("pointerdown", (e) => inspectAt(e.clientX));
+  hitOverlay.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    isDragging = true;
+    hitOverlay.setPointerCapture(e.pointerId);
+    inspectAt(e.clientX);
+  });
+
   hitOverlay.addEventListener("pointermove", (e) => {
-    if (e.pointerType === "mouse" || e.buttons > 0) {
+    if (isDragging || e.pointerType === "mouse") {
       inspectAt(e.clientX);
     }
   });
+
+  const endDrag = (e) => {
+    if (!isDragging) return;
+    isDragging = false;
+    try {
+      hitOverlay.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+  hitOverlay.addEventListener("pointerup", endDrag);
+  hitOverlay.addEventListener("pointercancel", endDrag);
 
   container.appendChild(svg);
   return svg;
