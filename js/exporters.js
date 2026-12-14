@@ -80,7 +80,6 @@ export function buildCsvText(projectData) {
     lines.push(row.map(escapeCsvCell).join(","));
   }
 
-  // UTF-8 BOM付きで返却（Excel / Numbers での文字化け防止）
   return "\uFEFF" + lines.join("\r\n");
 }
 
@@ -97,7 +96,6 @@ export function triggerDownload(blob, filename) {
 
 /* =========================================================================
  * 依存ゼロの ZIP (STORE無圧縮) ライター＆リーダー
- * 動画ファイルをチャンク読み込みでCRC32計算し、メモリ複製を抑えてZIP化する
  * ========================================================================= */
 
 const CRC_TABLE = (() => {
@@ -121,7 +119,7 @@ function crc32Update(crc, uint8Array) {
 }
 
 async function computeBlobCrc32(blob) {
-  const chunkSize = 2 * 1024 * 1024; // 2MBチャンク
+  const chunkSize = 2 * 1024 * 1024;
   let crc = 0;
   for (let offset = 0; offset < blob.size; offset += chunkSize) {
     const slice = blob.slice(offset, Math.min(blob.size, offset + chunkSize));
@@ -144,9 +142,6 @@ function getDosTimeDate(date = new Date()) {
   return { dosTime, dosDate };
 }
 
-/**
- * entries: [{ name: string, blob: Blob }]
- */
 export async function createZipBlob(entries) {
   const encoder = new TextEncoder();
   const { dosTime, dosDate } = getDosTimeDate();
@@ -160,26 +155,24 @@ export async function createZipBlob(entries) {
     const size = entry.blob.size;
     const crc = await computeBlobCrc32(entry.blob);
 
-    // Local File Header (30 bytes + filename)
     const lfh = new ArrayBuffer(30 + nameBytes.length);
     const lv = new DataView(lfh);
-    lv.setUint32(0, 0x04034b50, true); // signature
-    lv.setUint16(4, 20, true);         // version needed
-    lv.setUint16(6, 0x0800, true);     // UTF-8 filename flag
-    lv.setUint16(8, 0, true);          // compression: 0 (STORE)
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true);
     lv.setUint16(10, dosTime, true);
     lv.setUint16(12, dosDate, true);
     lv.setUint32(14, crc, true);
     lv.setUint32(18, size, true);
     lv.setUint32(22, size, true);
     lv.setUint16(26, nameBytes.length, true);
-    lv.setUint16(28, 0, true);         // extra length
+    lv.setUint16(28, 0, true);
     new Uint8Array(lfh, 30).set(nameBytes);
 
     parts.push(new Uint8Array(lfh));
     parts.push(entry.blob);
 
-    // Central Directory Header (46 bytes + filename)
     const cdh = new ArrayBuffer(46 + nameBytes.length);
     const cv = new DataView(cdh);
     cv.setUint32(0, 0x02014b50, true);
@@ -198,7 +191,7 @@ export async function createZipBlob(entries) {
     cv.setUint16(34, 0, true);
     cv.setUint16(36, 0, true);
     cv.setUint32(38, 0, true);
-    cv.setUint32(42, offset, true);    // relative offset of local header
+    cv.setUint32(42, offset, true);
     new Uint8Array(cdh, 46).set(nameBytes);
 
     centralRecords.push(new Uint8Array(cdh));
@@ -211,7 +204,6 @@ export async function createZipBlob(entries) {
     cdSize += rec.length;
   }
 
-  // End of Central Directory Record (22 bytes)
   const eocd = new ArrayBuffer(22);
   const ev = new DataView(eocd);
   ev.setUint32(0, 0x06054b50, true);
@@ -227,9 +219,6 @@ export async function createZipBlob(entries) {
   return new Blob(parts, { type: "application/zip" });
 }
 
-/**
- * ZIPファイルを読み込み、中のエントリを { name, getBlob() } の配列で返す
- */
 export async function readZipEntries(zipFile) {
   const tailReadSize = Math.min(zipFile.size, 65536 + 22);
   const tailBuf = new Uint8Array(
