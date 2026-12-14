@@ -13,6 +13,7 @@
   }
 
   .app-shell,
+  .notes-dock,
   .modal-backdrop {
     display: none !important;
   }
