@@ -13,99 +13,164 @@
     <header class="app-header">
       <div class="header-title-group">
         <h1>霧濃度 RGB 時系列計測ツール</h1>
-        <p class="header-subtitle">水槽内9区画分割・動画フレーム解析</p>
+        <p class="header-subtitle">水槽内9区画分割・自由四角形フレーム解析</p>
       </div>
       <div class="header-actions">
-        <label class="btn btn-secondary file-input-label" for="import-project-input">
+        <label class="btn btn-secondary btn-sm file-input-label" for="import-project-input">
           保存データを読み込む (JSON / ZIP)
           <input type="file" id="import-project-input" accept=".json,.zip,application/json,application/zip" hidden>
         </label>
       </div>
     </header>
 
-    <main class="workspace">
-      <!-- 左ペイン：映像入力・ROI設定・解析実行 -->
-      <section class="pane pane-video" aria-label="動画設定と計測範囲の指定">
-        <div class="panel">
-          <div class="panel-header">
-            <h2>1. 動画の読み込みと計測範囲の指定</h2>
+    <!-- 上部ステッパー -->
+    <nav class="stepper-bar" aria-label="計測手順ステップ">
+      <ol class="stepper-list" id="stepper-list">
+        <li class="stepper-item is-active" data-step-btn="1">
+          <button type="button" class="stepper-btn" data-go-step="1" aria-current="step">
+            <span class="stepper-num tabular-nums">1</span>
+            <span class="stepper-label">動画読込・範囲指定</span>
+          </button>
+        </li>
+        <li class="stepper-item" data-step-btn="2">
+          <button type="button" class="stepper-btn" data-go-step="2">
+            <span class="stepper-num tabular-nums">2</span>
+            <span class="stepper-label">解析設定・実行</span>
+          </button>
+        </li>
+        <li class="stepper-item" data-step-btn="3">
+          <button type="button" class="stepper-btn" data-go-step="3">
+            <span class="stepper-num tabular-nums">3</span>
+            <span class="stepper-label">グラフ解析・出力</span>
+          </button>
+        </li>
+      </ol>
+    </nav>
+
+    <!-- メインワークスペース（DOM移動を避けCSSでステップ毎の配置を切り替える） -->
+    <main class="step-workspace" id="step-workspace" data-active-step="1">
+
+      <!-- 共有映像パネル（Step 1では大きく表示、Step 3ではグラフと連動表示、Step 2では非表示） -->
+      <section class="panel shared-video-panel" id="shared-video-panel" aria-label="動画モニターと計測範囲">
+        <div class="panel-header">
+          <h2 id="video-panel-title">動画プレビューと4点範囲指定</h2>
+          <div class="step1-only">
             <label class="btn btn-primary btn-sm file-input-label" for="video-file-input">
               動画を選択
               <input type="file" id="video-file-input" accept="video/*" hidden>
             </label>
           </div>
-
-          <div class="video-meta-bar" id="video-meta-bar">
-            <span>ファイル未選択（MP4 / MOV 等の実験動画を選択してください）</span>
-          </div>
-
-          <div class="video-stage" id="video-stage">
-            <div class="video-empty-state" id="video-empty-state">
-              <p>動画を読み込むとここにプレビューが表示されます。</p>
-              <p class="text-muted">iPadの写真ライブラリまたはファイルから選択できます。</p>
-            </div>
-            <div class="video-wrapper" id="video-wrapper" hidden>
-              <video id="source-video" playsinline muted preload="metadata"></video>
-              <canvas id="roi-canvas"></canvas>
-            </div>
-          </div>
-
-          <!-- 再生・解析区間指定コントロール -->
-          <div class="playback-controls" id="playback-controls">
-            <div class="scrubber-row">
-              <button type="button" class="btn btn-secondary btn-icon" id="btn-play-toggle" disabled aria-label="再生または一時停止">
-                再生
-              </button>
-              <input type="range" id="video-scrubber" min="0" max="100" step="0.05" value="0" disabled aria-label="動画再生位置">
-              <span class="time-readout tabular-nums" id="time-readout">00:00.0 / 00:00.0</span>
-            </div>
-
-            <div class="trim-row">
-              <div class="trim-field">
-                <label for="trim-start">解析開始 (秒)</label>
-                <div class="input-with-btn">
-                  <input type="number" id="trim-start" min="0" step="0.1" value="0" disabled class="tabular-nums">
-                  <button type="button" class="btn btn-secondary btn-xs" id="btn-set-start" disabled>現在位置</button>
-                </div>
-              </div>
-              <div class="trim-field">
-                <label for="trim-end">解析終了 (秒)</label>
-                <div class="input-with-btn">
-                  <input type="number" id="trim-end" min="0" step="0.1" value="0" disabled class="tabular-nums">
-                  <button type="button" class="btn btn-secondary btn-xs" id="btn-set-end" disabled>現在位置</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- ROI 操作パネル -->
-          <div class="roi-controls">
-            <div class="roi-target-selector" role="group" aria-label="編集する計測枠の選択">
-              <button type="button" class="target-tab is-active" data-roi-target="main">計測枠 (9分割)</button>
-              <button type="button" class="target-tab" data-roi-target="white" id="tab-roi-white" disabled>白基準枠</button>
-              <button type="button" class="target-tab" data-roi-target="black" id="tab-roi-black" disabled>黒基準枠</button>
-            </div>
-
-            <div class="roi-options-row">
-              <label class="checkbox-label">
-                <input type="checkbox" id="toggle-white-ref">
-                <span>白基準板を使用する（任意）</span>
-              </label>
-              <label class="checkbox-label">
-                <input type="checkbox" id="toggle-black-ref">
-                <span>黒基準板を使用する（任意）</span>
-              </label>
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-reset-roi">枠位置を初期化</button>
-            </div>
-            <p class="help-text">映像上の枠内をドラッグして移動、四隅の四角ハンドルをドラッグして大きさを調整できます。</p>
+          <div class="step3-only sync-time-badge tabular-nums" id="step3-sync-badge">
+            連動時刻: --.- 秒
           </div>
         </div>
 
-        <!-- 解析パラメータと実行 -->
+        <div class="video-meta-bar step1-only" id="video-meta-bar">
+          <span>ファイル未選択（MP4 / MOV 等の実験動画を選択してください）</span>
+        </div>
+
+        <div class="video-stage" id="video-stage">
+          <div class="video-empty-state" id="video-empty-state">
+            <p>動画を読み込むとここにプレビューが表示されます。</p>
+            <p class="text-muted">iPadの写真ライブラリまたはファイルから選択できます。</p>
+          </div>
+          <div class="video-wrapper" id="video-wrapper" hidden>
+            <video id="source-video" playsinline muted preload="metadata"></video>
+            <canvas id="roi-canvas"></canvas>
+          </div>
+          <div class="fallback-photo-stage" id="fallback-photo-stage" hidden>
+            <img id="fallback-photo-img" alt="選択時刻に近い抽出写真">
+            <div class="fallback-photo-caption tabular-nums" id="fallback-photo-caption"></div>
+          </div>
+        </div>
+
+        <!-- Step 1専用の再生・シーク・区間トリム -->
+        <div class="playback-controls step1-only" id="playback-controls">
+          <div class="scrubber-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-play-toggle" disabled aria-label="再生または一時停止">
+              再生
+            </button>
+            <input type="range" id="video-scrubber" min="0" max="100" step="0.05" value="0" disabled aria-label="動画再生位置">
+            <span class="time-readout tabular-nums" id="time-readout">00:00.0 / 00:00.0</span>
+          </div>
+
+          <div class="trim-row">
+            <div class="trim-field">
+              <label for="trim-start">解析開始 (秒)</label>
+              <div class="input-with-btn">
+                <input type="number" id="trim-start" min="0" step="0.1" value="0" disabled class="tabular-nums">
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-set-start" disabled>現在位置</button>
+              </div>
+            </div>
+            <div class="trim-field">
+              <label for="trim-end">解析終了 (秒)</label>
+              <div class="input-with-btn">
+                <input type="number" id="trim-end" min="0" step="0.1" value="0" disabled class="tabular-nums">
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-set-end" disabled>現在位置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="help-text step3-only">
+          右（または上）のグラフをタップ・ドラッグすると、その時刻の映像位置へ連動します。
+        </p>
+      </section>
+
+      <!-- Step 1専用：4点四角形ROI設定パネル -->
+      <section class="panel step1-panel" id="step1-panel" aria-label="4点範囲指定の詳細設定">
+        <div class="panel-header">
+          <h2>4点四角形・基準板の設定</h2>
+        </div>
+
+        <div class="roi-controls">
+          <p class="roi-section-label">編集する四角形を選択</p>
+          <div class="roi-target-selector" role="group" aria-label="編集する計測枠の選択">
+            <button type="button" class="target-tab is-active" data-roi-target="main">計測枠 (9分割)</button>
+            <button type="button" class="target-tab" data-roi-target="white" id="tab-roi-white" disabled>白基準枠</button>
+            <button type="button" class="target-tab" data-roi-target="black" id="tab-roi-black" disabled>黒基準枠</button>
+          </div>
+
+          <div class="roi-options-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="toggle-white-ref">
+              <span>白基準板を使用する（任意）</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="toggle-black-ref">
+              <span>黒基準板を使用する（任意）</span>
+            </label>
+          </div>
+
+          <div class="roi-instruction-box">
+            <p class="help-text">
+              <strong>操作方法:</strong> 四角形の<strong>4つの頂点（丸マーカー）</strong>をドラッグすると台形や斜めの傾きに合わせて変形できます。四角形の<strong>内側</strong>をドラッグすると4点まとめて平行移動します。
+            </p>
+          </div>
+
+          <div class="roi-coords-preview tabular-nums" id="roi-coords-preview"></div>
+
+          <div class="roi-action-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-roi">枠位置を初期化</button>
+          </div>
+        </div>
+
+        <div class="step-footer-nav">
+          <span></span>
+          <button type="button" class="btn btn-primary" id="btn-step1-next" data-go-step="2">
+            次へ：解析設定・実行
+          </button>
+        </div>
+      </section>
+
+      <!-- Step 2専用：解析条件設定・実行・スケルトンローディング -->
+      <section class="step2-container" id="step2-panel" aria-label="解析設定と実行">
         <div class="panel">
           <div class="panel-header">
-            <h2>2. 解析設定と実行</h2>
+            <h2>計測パラメータの設定と解析実行</h2>
+            <span class="step2-summary-badge" id="step2-video-summary">動画未選択</span>
           </div>
+
           <div class="settings-grid">
             <div class="form-group">
               <label for="sample-interval">計測間隔</label>
@@ -147,30 +212,43 @@
             </div>
           </div>
           <p class="status-message" id="analysis-status" role="status" aria-live="polite"></p>
+
+          <div class="step-footer-nav">
+            <button type="button" class="btn btn-secondary" data-go-step="1">戻る：動画・範囲指定</button>
+            <button type="button" class="btn btn-secondary" id="btn-step2-next" data-go-step="3" disabled>
+              次へ：グラフ解析・出力
+            </button>
+          </div>
+        </div>
+
+        <!-- 解析中スケルトンローディング表示エリア -->
+        <div class="panel skeleton-panel" id="analysis-skeleton-panel" hidden aria-busy="true" aria-label="解析データ生成中">
+          <div class="panel-header">
+            <h2>解析結果を生成しています</h2>
+            <span class="text-muted">フレームを順次読み取り中...</span>
+          </div>
+          <div class="skeleton-layout">
+            <div class="skeleton-block skeleton-chart"></div>
+            <div class="skeleton-photo-row">
+              <div class="skeleton-block skeleton-photo"></div>
+              <div class="skeleton-block skeleton-photo"></div>
+              <div class="skeleton-block skeleton-photo"></div>
+            </div>
+            <div class="skeleton-table-rows">
+              <div class="skeleton-block skeleton-line"></div>
+              <div class="skeleton-block skeleton-line"></div>
+              <div class="skeleton-block skeleton-line short"></div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <!-- 右ペイン：実験備考・グラフ・データ・出力 -->
-      <section class="pane pane-results" aria-label="解析結果と実験記録">
-        <!-- 備考欄 -->
-        <div class="panel">
+      <!-- Step 3専用：グラフ・出力・写真・テーブル -->
+      <section class="step3-container" id="step3-panel" aria-label="グラフ解析と出力">
+        <!-- グラフパネル -->
+        <div class="panel step3-chart-panel">
           <div class="panel-header">
-            <h2>3. 実験条件・備考メモ</h2>
-          </div>
-          <div class="form-group">
-            <label for="experiment-notes" class="sr-only">実験条件や気温・消霧方法などの備考</label>
-            <textarea
-              id="experiment-notes"
-              rows="4"
-              placeholder="実験日時、室温・水温、湿度、霧の発生条件、消霧方法（ファン送風、冷却、静電気など）、カメラ設定などを自由に記録してください。出力するCSV・PDF・JSONにそのまま保存されます。"
-            ></textarea>
-          </div>
-        </div>
-
-        <!-- グラフ表示 -->
-        <div class="panel">
-          <div class="panel-header">
-            <h2>4. RGB・輝度 時系列変化グラフ</h2>
+            <h2>RGB・輝度 時系列変化グラフ</h2>
             <div class="chart-mode-controls">
               <select id="chart-metric" aria-label="表示する指標">
                 <option value="lum" selected>輝度 (Y)</option>
@@ -223,10 +301,10 @@
           <div class="chart-inspector tabular-nums" id="chart-inspector" hidden></div>
         </div>
 
-        <!-- エクスポート・保存パネル -->
-        <div class="panel">
+        <!-- 出力パネル -->
+        <div class="panel step3-full-span">
           <div class="panel-header">
-            <h2>5. データの出力・保存</h2>
+            <h2>データの出力・保存</h2>
           </div>
           <div class="export-actions-grid">
             <button type="button" class="btn btn-secondary" id="btn-export-csv" disabled>
@@ -247,10 +325,10 @@
           </p>
         </div>
 
-        <!-- 抽出写真と数値確認 -->
-        <div class="panel">
+        <!-- 記録写真・数値テーブルパネル -->
+        <div class="panel step3-full-span">
           <div class="panel-header">
-            <h2>6. 各タイミングの記録写真と計測テーブル</h2>
+            <h2>各タイミングの記録写真と計測テーブル</h2>
             <label class="checkbox-label">
               <input type="checkbox" id="toggle-photo-overlay" checked disabled>
               <span>写真に9分割枠を表示</span>
@@ -284,10 +362,37 @@
               </table>
             </div>
           </details>
+
+          <div class="step-footer-nav">
+            <button type="button" class="btn btn-secondary" data-go-step="2">戻る：解析設定・再実行</button>
+            <button type="button" class="btn btn-secondary" data-go-step="1">範囲指定をやり直す</button>
+          </div>
         </div>
       </section>
     </main>
   </div>
+
+  <!-- 画面下部常駐の実験メモドロワー（PowerPointのノート風） -->
+  <aside class="notes-dock" id="notes-dock" aria-label="実験条件・備考メモ">
+    <div class="notes-dock-inner">
+      <div class="notes-dock-bar">
+        <div class="notes-dock-title-group">
+          <span class="notes-dock-title">実験条件・備考メモ</span>
+          <span class="notes-dock-status" id="notes-dock-status">入力欄をタップすると拡大表示されます</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-xs" id="btn-toggle-notes" aria-expanded="false">
+          開く
+        </button>
+      </div>
+      <div class="notes-dock-editor">
+        <label for="experiment-notes" class="sr-only">実験条件や気温・消霧方法などの備考</label>
+        <textarea
+          id="experiment-notes"
+          placeholder="気温・水温、湿度、霧の発生条件、消霧方法、カメラ固定設定などを記入（タップで展開）"
+        ></textarea>
+      </div>
+    </div>
+  </aside>
 
   <!-- 印刷/PDFプレビュー確認用モーダル -->
   <div class="modal-backdrop" id="pdf-guide-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
@@ -313,7 +418,7 @@
     </div>
   </div>
 
-  <!-- 印刷専用レポートコンテナ（通常画面では非表示、印刷時のみ展開） -->
+  <!-- 印刷専用レポートコンテナ -->
   <article id="print-report" class="print-report" aria-hidden="true"></article>
 
   <script type="module" src="js/main.js"></script>
